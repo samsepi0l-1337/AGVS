@@ -473,12 +473,12 @@ function assertNoShadowedTemplates(repoRoot: string): void {
 	}
 }
 
-function main(): void {
+export function renderSite(scratchOutput?: string): void {
 	const repoRoot = findRepoRoot(here);
-	const outputRoot = path.join(repoRoot, "dist", "site");
+	const outputRoot = scratchOutput ?? path.join(repoRoot, "dist", "site");
 	const sourceScripts = path.join(repoRoot, "dist", "scripts");
 	const modulePaths = findCompiledModules(sourceScripts);
-	fs.rmSync(outputRoot, { recursive: true, force: true });
+	if (scratchOutput === undefined) fs.rmSync(outputRoot, { recursive: true, force: true });
 	fs.mkdirSync(outputRoot, { recursive: true });
 	assertUniquePageNames();
 	assertNoShadowedTemplates(repoRoot);
@@ -512,10 +512,12 @@ function main(): void {
 	console.log(`TS 렌더 완료: ${outputRoot} (${renderedFiles.length} pages rendered)`);
 }
 
-try {
-	main();
-} catch (error) {
-	const detail = error instanceof Error ? error.message : String(error);
-	console.error(detail.startsWith("FAIL:") ? detail : `FAIL: ${detail}`);
-	process.exitCode = 1;
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	try {
+		renderSite();
+	} catch (error) {
+		const detail = error instanceof Error ? error.message : String(error);
+		console.error(detail.startsWith("FAIL:") ? detail : `FAIL: ${detail}`);
+		process.exitCode = 1;
+	}
 }
