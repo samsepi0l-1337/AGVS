@@ -408,6 +408,7 @@ function hasExactPath(root: string, relativePath: string): boolean {
 
 function validateCatalogImages(catalog: Catalog, outputRoot: string): string[] {
 	const failures: string[] = [];
+	const header = Buffer.alloc(2);
 	for (const item of catalog.items) {
 		for (const model of item.models) {
 			for (const image of model.images) {
@@ -425,8 +426,14 @@ function validateCatalogImages(catalog: Catalog, outputRoot: string): string[] {
 					);
 					continue;
 				}
-				const signature = fs.readFileSync(imagePath).subarray(0, 2);
-				if (signature.length !== 2 || signature[0] !== 0xff || signature[1] !== 0xd8) {
+				const fd = fs.openSync(imagePath, "r");
+				let bytesRead: number;
+				try {
+					bytesRead = fs.readSync(fd, header, 0, header.length, 0);
+				} finally {
+					fs.closeSync(fd);
+				}
+				if (bytesRead !== header.length || header[0] !== 0xff || header[1] !== 0xd8) {
 					failures.push(
 						`FAIL: 카탈로그가 참조하는 이미지가 유효한 JPEG 가 아닙니다(시그니처 불일치): ${image.src}`,
 					);
