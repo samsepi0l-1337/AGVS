@@ -22,6 +22,7 @@
 		"build": "pnpm run build:js && pnpm run build:static && pnpm run format",
 		"build:js": "tsc -p tsconfig.json",
 		"build:static": "tsx src/build/render.ts",
+		"test:catalog": "pnpm run build:js && node --import tsx --test tests/catalog-image-io.test.mjs",
 		"build:typecheck": "tsc -p tsconfig.json --noEmit",
 		"typecheck": "tsc -p tsconfig.json --noEmit",
 		"rebuild:db": "tsx src/build/seed.ts",

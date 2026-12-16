@@ -408,6 +408,7 @@ function hasExactPath(root: string, relativePath: string): boolean {
 
 function validateCatalogImages(catalog: Catalog, outputRoot: string): string[] {
 	const failures: string[] = [];
+	const header = Buffer.alloc(2);
 	for (const item of catalog.items) {
 		for (const model of item.models) {
 			for (const image of model.images) {
@@ -425,8 +426,14 @@ function validateCatalogImages(catalog: Catalog, outputRoot: string): string[] {
 					);
 					continue;
 				}
-				const signature = fs.readFileSync(imagePath).subarray(0, 2);
-				if (signature.length !== 2 || signature[0] !== 0xff || signature[1] !== 0xd8) {
+				const fd = fs.openSync(imagePath, "r");
+				let bytesRead: number;
+				try {
+					bytesRead = fs.readSync(fd, header, 0, header.length, 0);
+				} finally {
+					fs.closeSync(fd);
+				}
+				if (bytesRead !== header.length || header[0] !== 0xff || header[1] !== 0xd8) {
 					failures.push(
 						`FAIL: 카탈로그가 참조하는 이미지가 유효한 JPEG 가 아닙니다(시그니처 불일치): ${image.src}`,
 					);
@@ -466,12 +473,12 @@ function assertNoShadowedTemplates(repoRoot: string): void {
 	}
 }
 
-function main(): void {
+export function renderSite(scratchOutput?: string): void {
 	const repoRoot = findRepoRoot(here);
-	const outputRoot = path.join(repoRoot, "dist", "site");
+	const outputRoot = scratchOutput ?? path.join(repoRoot, "dist", "site");
 	const sourceScripts = path.join(repoRoot, "dist", "scripts");
 	const modulePaths = findCompiledModules(sourceScripts);
-	fs.rmSync(outputRoot, { recursive: true, force: true });
+	if (scratchOutput === undefined) fs.rmSync(outputRoot, { recursive: true, force: true });
 	fs.mkdirSync(outputRoot, { recursive: true });
 	assertUniquePageNames();
 	assertNoShadowedTemplates(repoRoot);
@@ -505,10 +512,12 @@ function main(): void {
 	console.log(`TS 렌더 완료: ${outputRoot} (${renderedFiles.length} pages rendered)`);
 }
 
-try {
-	main();
-} catch (error) {
-	const detail = error instanceof Error ? error.message : String(error);
-	console.error(detail.startsWith("FAIL:") ? detail : `FAIL: ${detail}`);
-	process.exitCode = 1;
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	try {
+		renderSite();
+	} catch (error) {
+		const detail = error instanceof Error ? error.message : String(error);
+		console.error(detail.startsWith("FAIL:") ? detail : `FAIL: ${detail}`);
+		process.exitCode = 1;
+	}
 }
