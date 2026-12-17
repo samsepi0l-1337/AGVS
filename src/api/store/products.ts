@@ -1,5 +1,4 @@
 import type {
-	ItemRow,
 	ModelI18nRow,
 	ModelImage,
 	ModelImageRow,
@@ -12,20 +11,6 @@ import type { ProductI18nInput, ProductUpsertInput } from "../validation.js";
 import { LANGUAGES, type Lang } from "../config.js";
 import { getDb, jsonDecodeArray, jsonEncode, nextSortOrder } from "../db.js";
 import { normalizeMediaPath, normalizeModelText } from "../media.js";
-
-function isItemRow(value: unknown): value is ItemRow {
-	if (typeof value !== "object" || value === null) {
-		return false;
-	}
-	return (
-		typeof Reflect.get(value, "slug") === "string" &&
-		typeof Reflect.get(value, "category_id") === "string" &&
-		typeof Reflect.get(value, "source") === "string" &&
-		typeof Reflect.get(value, "thumbnail") === "string" &&
-		typeof Reflect.get(value, "published") === "number" &&
-		typeof Reflect.get(value, "sort_order") === "number"
-	);
-}
 
 function isModelRow(value: unknown): value is ModelRow {
 	if (typeof value !== "object" || value === null) {
@@ -71,15 +56,21 @@ function parseSpecs(raw: string): string[] {
 }
 
 export function listProducts(lang: Lang = "KR"): ProductRecord[] {
+	return readProducts(lang);
+}
+
+function readProducts(lang: Lang, slug?: string): ProductRecord[] {
 	const db = getDb();
 	const items = db
 		.prepare(
 			`SELECT i.slug, i.category_id, i.source, i.thumbnail, i.published, i.sort_order, t.name
 			 FROM items i
 			 JOIN item_i18n t ON t.slug = i.slug AND t.lang = ?
+			 ${slug === undefined ? "" : "WHERE i.slug = ?"}
 			 ORDER BY i.sort_order ASC, i.slug ASC`,
 		)
-		.all(lang);
+		.all(...(slug === undefined ? [lang] : [lang, slug]));
+	if (items.length === 0) return [];
 
 	const modelStmt = db.prepare(
 		`SELECT id, item_slug, model_key, sort_order FROM models
@@ -111,9 +102,6 @@ export function listProducts(lang: Lang = "KR"): ProductRecord[] {
 			published: Number(Reflect.get(raw, "published")),
 			sort_order: Number(Reflect.get(raw, "sort_order")),
 		};
-		if (!isItemRow(row)) {
-			continue;
-		}
 		const name = String(Reflect.get(raw, "name"));
 		const models: ProductModel[] = [];
 		for (const modelRaw of modelStmt.all(row.slug)) {
@@ -121,15 +109,7 @@ export function listProducts(lang: Lang = "KR"): ProductRecord[] {
 				continue;
 			}
 			const i18nRaw = modelI18nStmt.get(modelRaw.id, lang);
-			const label = i18nRaw && isModelI18nRow(i18nRaw) ? i18nRaw.label : "";
-			const subtitle =
-				i18nRaw && isModelI18nRow(i18nRaw) ?
-					String(Reflect.get(i18nRaw, "subtitle") ?? "")
-				:	"";
-			const specs =
-				i18nRaw && isModelI18nRow(i18nRaw) ?
-					parseSpecs(i18nRaw.specs_json)
-				:	[];
+			const translation = isModelI18nRow(i18nRaw) ? i18nRaw : undefined;
 			const images: ModelImage[] = [];
 			for (const imgRaw of imageStmt.all(modelRaw.id)) {
 				if (!isModelImageRow(imgRaw)) {
@@ -143,9 +123,10 @@ export function listProducts(lang: Lang = "KR"): ProductRecord[] {
 			}
 			models.push({
 				id: modelRaw.model_key,
-				label,
-				subtitle,
-				specs,
+				label: translation?.label ?? "",
+				subtitle:
+					translation ? String(Reflect.get(translation, "subtitle") ?? "") : "",
+				specs: translation ? parseSpecs(translation.specs_json) : [],
 				images,
 			});
 		}
@@ -172,7 +153,7 @@ export function findProduct(
 	slug: string,
 	lang: Lang = "KR",
 ): ProductRecord | null {
-	return listProducts(lang).find((item) => item.slug === slug) ?? null;
+	return readProducts(lang, slug)[0] ?? null;
 }
 
 export function upsertProduct(recordsByLang: ProductUpsertInput): void {

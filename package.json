@@ -23,6 +23,7 @@
 		"build:js": "tsc -p tsconfig.json",
 		"build:static": "tsx src/build/render.ts",
 		"build:typecheck": "tsc -p tsconfig.json --noEmit",
+		"test:product-lookup": "node --import tsx scripts/test-product-lookup.mjs",
 		"typecheck": "tsc -p tsconfig.json --noEmit",
 		"rebuild:db": "tsx src/build/seed.ts",
 		"admin:ui": "tsc -p tsconfig.json",
