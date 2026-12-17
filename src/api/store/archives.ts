@@ -70,6 +70,10 @@ function parseAttachments(raw: string): ArchiveAttachment[] {
 }
 
 export function listArchives(lang: Lang = "KR"): ArchiveRecord[] {
+	return readArchives(lang);
+}
+
+function readArchives(lang: Lang, slug?: string): ArchiveRecord[] {
 	const db = getDb();
 	const rows = db
 		.prepare(
@@ -77,27 +81,24 @@ export function listArchives(lang: Lang = "KR"): ArchiveRecord[] {
 			        t.title, t.body, t.detail_json
 			 FROM archives a
 			 JOIN archive_i18n t ON t.slug = a.slug AND t.lang = ?
+			 ${slug === undefined ? "" : "WHERE a.slug = ?"}
 			 ORDER BY a.sort_order ASC, a.slug ASC`,
 		)
-		.all(lang);
+		.all(...(slug === undefined ? [lang] : [lang, slug]));
 
 	const items: ArchiveRecord[] = [];
 	for (const raw of rows) {
 		if (!isArchiveRow(raw) || !isArchiveI18nFields(raw)) {
 			continue;
 		}
-		let image = normalizeMediaPath(raw.image);
-		let thumbnail = normalizeMediaPath(raw.thumbnail);
-		if (thumbnail === "") {
-			thumbnail = image;
-		}
+		const image = normalizeMediaPath(raw.image);
 		items.push({
 			slug: raw.slug,
-			title: String(Reflect.get(raw, "title")),
-			body: String(Reflect.get(raw, "body")),
+			title: raw.title,
+			body: raw.body,
 			image,
-			thumbnail,
-			detail: jsonDecodeArray(String(Reflect.get(raw, "detail_json"))).filter(
+			thumbnail: normalizeMediaPath(raw.thumbnail) || image,
+			detail: jsonDecodeArray(raw.detail_json).filter(
 				(line): line is string => typeof line === "string",
 			),
 			attachments: parseAttachments(raw.attachments_json),
@@ -112,7 +113,7 @@ export function findArchive(
 	slug: string,
 	lang: Lang = "KR",
 ): ArchiveRecord | null {
-	return listArchives(lang).find((item) => item.slug === slug) ?? null;
+	return readArchives(lang, slug)[0] ?? null;
 }
 
 export function upsertArchive(recordsByLang: ArchiveUpsertInput): void {
