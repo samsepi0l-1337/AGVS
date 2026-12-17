@@ -36,13 +36,20 @@ function isVideoI18nRow(value: unknown): value is VideoI18nRow {
 }
 
 export function listVideos(): VideoRecord[] {
+	return readVideos();
+}
+
+function readVideos(slug?: string): VideoRecord[] {
 	const db = getDb();
 	const rows = db
 		.prepare(
 			`SELECT slug, title, media_label, type, thumbnail, poster, video, embed, source, published, sort_order
-			 FROM videos ORDER BY sort_order ASC, slug ASC`,
+			 FROM videos
+			 ${slug === undefined ? "" : "WHERE slug = ?"}
+			 ORDER BY sort_order ASC, slug ASC`,
 		)
-		.all();
+		.all(...(slug === undefined ? [] : [slug]));
+	if (rows.length === 0) return [];
 	const descStmt = db.prepare(
 		`SELECT slug, lang, description FROM video_i18n WHERE slug = ?`,
 	);
@@ -89,7 +96,7 @@ export function listVideos(): VideoRecord[] {
 }
 
 export function findVideo(slug: string): VideoRecord | null {
-	return listVideos().find((item) => item.slug === slug) ?? null;
+	return readVideos(slug)[0] ?? null;
 }
 
 export function upsertVideo(record: VideoRecordInput): void {
