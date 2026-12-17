@@ -92,27 +92,15 @@ function findCompiledModules(
 	return modules.sort();
 }
 
-function injectModulePreloads(html: string, modulePaths: string[]): string {
-	if (modulePaths.length === 0) {
-		return html;
-	}
-
-	const links = modulePaths
-		.map(
-			(modulePath) =>
-				`\t\t<link rel="modulepreload" href="./assets/js/${modulePath}">`,
-		)
-		.join("\n");
-	return html.replace("<head>", `<head>\n${links}`);
-}
-
 function rewrittenHtml(
 	html: string,
 	nestedLocale: boolean,
-	modulePaths: string[],
+	modulePreloads: string,
 ): string {
 	const linksRewritten = rewritePhpLinks(html);
-	const withModulePreloads = injectModulePreloads(linksRewritten, modulePaths);
+	const withModulePreloads = modulePreloads
+		? linksRewritten.replace("<head>", `<head>\n${modulePreloads}`)
+		: linksRewritten;
 	return nestedLocale ? fixLocalePaths(withModulePreloads) : withModulePreloads;
 }
 
@@ -149,31 +137,6 @@ function archiveItemsFromUi(ui: UiDocument): Record<string, unknown>[] {
 		}
 	}
 	return items as Record<string, unknown>[];
-}
-
-function writeRenderedPage(
-	page: PageModule,
-	ctx: ReturnType<typeof createContext>,
-	data: PageData,
-	destinationDirectory: string,
-	outputBasename: string,
-	nestedLocale: boolean,
-	modulePaths: string[],
-	slug?: string,
-): string {
-	const destination = path.join(destinationDirectory, `${outputBasename}.html`);
-	try {
-		const html = page.render(ctx, data, slug);
-		fs.writeFileSync(
-			destination,
-			rewrittenHtml(html, nestedLocale, modulePaths),
-			"utf8",
-		);
-	} catch (error) {
-		const detail = error instanceof Error ? error.message : String(error);
-		throw new Error(`[${ctx.lang}] ${outputBasename}.html 렌더 실패: ${detail}`);
-	}
-	return destination;
 }
 
 function countDetailPages(destinationDirectory: string, prefix: string): number {
@@ -228,7 +191,7 @@ function assertDetailCount(
 function renderLocale(
 	target: LocaleTarget,
 	outputRoot: string,
-	modulePaths: string[],
+	modulePreloads: string,
 ): { catalog: Catalog; files: string[] } {
 	const destinationDirectory = path.join(outputRoot, target.directory);
 	const nestedLocale = target.directory !== "";
@@ -242,21 +205,23 @@ function renderLocale(
 	const data: PageData = { catalog, videos, archiveItems };
 	const files: string[] = [];
 
+	function write(page: PageModule, basename: string, slug?: string): void {
+		const destination = path.join(destinationDirectory, `${basename}.html`);
+		try {
+			const html = page.render(ctx, data, slug);
+			fs.writeFileSync(destination, rewrittenHtml(html, nestedLocale, modulePreloads), "utf8");
+		} catch (error) {
+			const detail = error instanceof Error ? error.message : String(error);
+			throw new Error(`[${ctx.lang}] ${basename}.html 렌더 실패: ${detail}`);
+		}
+		files.push(destination);
+	}
+
 	for (const page of pages) {
 		if (page.name === "view" || page.name === "VideoView") {
 			continue;
 		}
-		files.push(
-			writeRenderedPage(
-				page,
-				ctx,
-				data,
-				destinationDirectory,
-				page.name,
-				nestedLocale,
-				modulePaths,
-			),
-		);
+		write(page, page.name);
 	}
 
 	const viewPage = pages.find((page) => page.name === "view");
@@ -271,35 +236,13 @@ function renderLocale(
 		assertUniqueSlugs(target.lang, viewSlugs);
 
 		for (const slug of viewSlugs) {
-			files.push(
-				writeRenderedPage(
-					viewPage,
-					ctx,
-					data,
-					destinationDirectory,
-					`view-${slug}`,
-					nestedLocale,
-					modulePaths,
-					slug,
-				),
-			);
+			write(viewPage, `view-${slug}`, slug);
 		}
 		assertDetailCount(target.lang, destinationDirectory, "view", viewSlugs.length, "아이템");
 
 		for (const archive of archiveItems) {
 			const slug = slugFromRecord(archive, "자료실");
-			files.push(
-				writeRenderedPage(
-					viewPage,
-					ctx,
-					data,
-					destinationDirectory,
-					`archive-${slug}`,
-					nestedLocale,
-					modulePaths,
-					slug,
-				),
-			);
+			write(viewPage, `archive-${slug}`, slug);
 		}
 		assertDetailCount(
 			target.lang,
@@ -314,18 +257,7 @@ function renderLocale(
 	if (videoPage) {
 		for (const video of videos.videos) {
 			const slug = slugFromRecord(video, "영상");
-			files.push(
-				writeRenderedPage(
-					videoPage,
-					ctx,
-					data,
-					destinationDirectory,
-					`video-${slug}`,
-					nestedLocale,
-					modulePaths,
-					slug,
-				),
-			);
+			write(videoPage, `video-${slug}`, slug);
 		}
 		assertDetailCount(
 			target.lang,
@@ -470,7 +402,9 @@ function main(): void {
 	const repoRoot = findRepoRoot(here);
 	const outputRoot = path.join(repoRoot, "dist", "site");
 	const sourceScripts = path.join(repoRoot, "dist", "scripts");
-	const modulePaths = findCompiledModules(sourceScripts);
+	const modulePreloads = findCompiledModules(sourceScripts)
+		.map((modulePath) => `\t\t<link rel="modulepreload" href="./assets/js/${modulePath}">`)
+		.join("\n");
 	fs.rmSync(outputRoot, { recursive: true, force: true });
 	fs.mkdirSync(outputRoot, { recursive: true });
 	assertUniquePageNames();
@@ -485,7 +419,7 @@ function main(): void {
 			{ lang: "JP", directory: "jp" },
 		];
 		for (const locale of locales) {
-			const result = renderLocale(locale, outputRoot, modulePaths);
+			const result = renderLocale(locale, outputRoot, modulePreloads);
 			renderedFiles.push(...result.files);
 			if (locale.lang === "KR") {
 				krCatalog = result.catalog;
