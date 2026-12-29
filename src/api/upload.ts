@@ -35,6 +35,16 @@ const RULES: Record<
 	},
 };
 
+const MIME_EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
+	"image/jpeg": ["jpg", "jpeg"],
+	"image/png": ["png"],
+	"image/webp": ["webp"],
+	"video/mp4": ["mp4"],
+	"application/pdf": ["pdf"],
+	"application/vnd.ms-excel": ["xls"],
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ["xlsx"],
+};
+
 export interface UploadedFile {
 	buffer: Buffer;
 	originalName: string;
@@ -55,7 +65,7 @@ export function saveUpload(
 		throw new Error("Unsupported file type.");
 	}
 	const ext = path.extname(file.originalName).toLowerCase().replace(/^\./, "");
-	if (ext === "" || ext.includes("..") || ext.includes("/")) {
+	if (!MIME_EXTENSIONS[detected]?.includes(ext)) {
 		throw new Error("Invalid upload.");
 	}
 	const name = `${crypto.randomBytes(16).toString("hex")}.${ext}`;
